@@ -1,0 +1,68 @@
+//==============================================================
+// Clock Divider Collection (SystemVerilog)
+//  - ClockDivider2K   : ~2 kHz
+//  - ClockDivider500K : ~500 kHz
+//  - ClockDivider5Hz  : ~5 Hz
+//==============================================================
+
+// ----------------------
+// ~2 kHz from 50 MHz
+// ----------------------
+module ClockDivider2K (
+    input  logic cin,
+    output logic cout
+);
+    logic [14:0] counter = 15'd0;
+    parameter int DIVISOR = 25_000;  // 50_000_000 / 25_000 = 2 kHz
+
+    always_ff @(posedge cin) begin
+        if (counter >= (DIVISOR - 1))
+            counter <= 15'd0;
+        else
+            counter <= counter + 15'd1;
+    end
+
+    assign cout = (counter < (DIVISOR / 2)) ? 1'b0 : 1'b1;
+endmodule
+
+
+// ----------------------
+// ~500 kHz from 50 MHz
+// ----------------------
+module ClockDivider500K (
+    input  logic cin,
+    output logic cout
+);
+    logic [18:0] counter = 19'd0;
+    parameter int DIVISOR = 100;  // 50_000_000 / 100 = 500 kHz
+
+    always_ff @(posedge cin) begin
+        if (counter >= (DIVISOR - 1))
+            counter <= 19'd0;
+        else
+            counter <= counter + 19'd1;
+    end
+
+    assign cout = (counter < (DIVISOR / 2)) ? 1'b0 : 1'b1;
+endmodule
+
+
+// ----------------------
+// ~5 Hz from 50 MHz
+// ----------------------
+module ClockDivider5Hz (
+    input  logic cin,
+    output logic cout
+);
+    logic [25:0] counter = 26'd0;
+    parameter int DIVISOR = 10_000_000;  // 50_000_000 / 10_000_000 = 5 Hz
+
+    always_ff @(posedge cin) begin
+        if (counter >= (DIVISOR - 1))
+            counter <= 26'd0;
+        else
+            counter <= counter + 26'd1;
+    end
+
+    assign cout = (counter < (DIVISOR / 2)) ? 1'b0 : 1'b1;
+endmodule

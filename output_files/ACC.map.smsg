@@ -1,0 +1,2 @@
+Warning (10268): Verilog HDL information at G_SPI.sv(251): always construct contains both blocking and non-blocking assignments File: M:/Digital Logic/Acclero/G_SPI.sv Line: 251
+Info (10281): Verilog HDL Declaration information at G_SPI.sv(207): object "active" differs only in case from object "ACTIVE" in the same scope File: M:/Digital Logic/Acclero/G_SPI.sv Line: 207

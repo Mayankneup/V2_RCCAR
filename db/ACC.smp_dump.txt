@@ -1,0 +1,15 @@
+
+State Machine - |DE10_LITE_Golden_Top|motor_control:control|current
+Name current.LEFT current.BACKWARD current.FORWARD current.STOP current.RIGHT 
+current.STOP 0 0 0 0 0 
+current.FORWARD 0 0 1 1 0 
+current.BACKWARD 0 1 0 1 0 
+current.LEFT 1 0 0 1 0 
+current.RIGHT 0 0 0 1 1 
+
+State Machine - |DE10_LITE_Golden_Top|gsensor:u_gsensor|spi:u0|state
+Name state.TO_IDLE state.ACTIVE state.TO_ACTIVE state.IDLE 
+state.IDLE 0 0 0 0 
+state.TO_ACTIVE 0 0 1 1 
+state.ACTIVE 0 1 0 1 
+state.TO_IDLE 1 0 0 1 

@@ -1,0 +1,182 @@
+// Simple HC-SR04 ultrasonic ranger interface
+// Assumes clk = 50 MHz by default.
+// Distance formula approximation:
+//   distance_cm ≈ echo_ticks / 2900  (for 50 MHz clock)
+//
+// NOTE: HC-SR04 ECHO is 5 V. You MUST level-shift it before
+// bringing it into the FPGA pin.
+
+module hcsr04 #(
+    parameter int CLK_FREQ_HZ   = 50_000_000, 
+    parameter int TRIG_PULSE_US = 10,         // HC-SR04: >= 10 µs
+    parameter int MAX_CM        = 400        
+)(
+    input  logic        clk,
+    input  logic        reset_n,
+
+    input  logic        start,       // 1-cycle pulse to start a measurement
+
+    output logic        trig,        // to TRIG (through 3.3V → 5V if needed)
+    input  logic        echo_in,     // from ECHO (after 5V → 3.3V level shift)
+
+    // Status 
+    output logic        busy,        // 1 when measurment in progress
+    output logic        done,        // 1 for 1 clk when distance_cm valid
+    output logic        timeout,     // 1 for 1 clk when no echo within window
+    output logic [15:0] distance_cm  // measured distance 
+);
+
+    localparam int TICKS_PER_US  = CLK_FREQ_HZ / 1_000_000;
+    localparam int TRIG_TICKS    = TRIG_PULSE_US * TICKS_PER_US;
+
+    // Max echo time (round trip) for MAX_CM:
+    // ~58 µs per cm (round trip), so:
+    // ticks ≈ CLK_FREQ_HZ * (58 * MAX_CM) / 1e6
+    localparam int MAX_ECHO_TICKS = (CLK_FREQ_HZ * 58 * MAX_CM) / 1_000_000;
+    logic echo_ff1, echo_ff2;
+    always_ff @(posedge clk or negedge reset_n) begin
+        if (!reset_n) begin
+            echo_ff1 <= 1'b0;
+            echo_ff2 <= 1'b0;
+        end else begin
+            echo_ff1 <= echo_in;
+            echo_ff2 <= echo_ff1;
+        end
+    end
+
+    wire echo = echo_ff2;
+
+    typedef enum logic [1:0] {
+        S_IDLE         = 2'b00,
+        S_TRIG_PULSE   = 2'b01,
+        S_WAIT_ECHO    = 2'b10,
+        S_MEASURE_ECHO = 2'b11
+    } state_t;
+
+    state_t current, next;
+
+    // Counters
+    int trig_cnt;
+    int echo_wait_cnt;
+    int echo_cnt;
+
+    // State register
+    always_ff @(posedge clk or negedge reset_n) begin
+        if (!reset_n)
+            current <= S_IDLE;
+        else
+            current <= next;
+    end
+
+    // Sequential logic for counters, outputs
+    always_ff @(posedge clk or negedge reset_n) begin
+        if (!reset_n) begin
+            trig          <= 1'b0;
+            trig_cnt      <= 0;
+            echo_wait_cnt <= 0;
+            echo_cnt      <= 0;
+            busy          <= 1'b0;
+            done          <= 1'b0;
+            timeout       <= 1'b0;
+            distance_cm   <= 16'd0;
+        end else begin
+            done    <= 1'b0;
+            timeout <= 1'b0;
+
+            case (current)
+                S_IDLE: begin
+                    trig          <= 1'b0;
+                    busy          <= 1'b0;
+                    trig_cnt      <= 0;
+                    echo_wait_cnt <= 0;
+                    echo_cnt      <= 0;
+
+                    if (start) begin
+                        busy     <= 1'b1;
+                        trig     <= 1'b1;         // begin TRIG pulse
+                        trig_cnt <= 1;
+                    end
+                end
+
+                S_TRIG_PULSE: begin
+                    busy <= 1'b1;
+                    if (trig_cnt >= TRIG_TICKS) begin
+                        trig          <= 1'b0;   // end TRIG pulse
+                        trig_cnt      <= 0;
+                        echo_wait_cnt <= 0;
+                    end else begin
+                        trig_cnt <= trig_cnt + 1;
+                    end
+                end
+
+                S_WAIT_ECHO: begin
+                    busy <= 1'b1;
+                    if (echo) begin
+                        echo_cnt <= 0;
+                    end else begin
+                        if (echo_wait_cnt >= MAX_ECHO_TICKS) begin		//Waited for long time
+                            timeout     <= 1'b1;
+                            busy        <= 1'b0;
+                            distance_cm <= 16'd0;
+                        end else begin
+                            echo_wait_cnt <= echo_wait_cnt + 1;
+                        end
+                    end
+                end
+
+                S_MEASURE_ECHO: begin
+                    busy <= 1'b1;
+                    if (echo) begin
+                        // still high → keep counting
+                        if (echo_cnt < MAX_ECHO_TICKS)
+                            echo_cnt <= echo_cnt + 1;
+                    end else begin
+                        // distance_cm = echo_ticks / 2900 @ 50 MHz
+                        int dist;
+                        dist        = echo_cnt / 2900;
+                        if (dist > 65535) dist = 65535;
+                        distance_cm <= dist[15:0];
+                        done        <= 1'b1;
+                        busy        <= 1'b0;
+                    end
+                end
+
+                default: ;
+            endcase
+        end
+    end
+
+    // -------------------------------------------------
+    // Next-state logic
+    // -------------------------------------------------
+    always_comb begin
+        next = current;
+
+        unique case (current)
+            S_IDLE: begin
+                if (start)
+                    next = S_TRIG_PULSE;
+            end
+
+            S_TRIG_PULSE: begin
+                if (trig_cnt >= TRIG_TICKS)
+                    next = S_WAIT_ECHO;
+            end
+
+            S_WAIT_ECHO: begin
+                if (echo)
+                    next = S_MEASURE_ECHO;
+                else if (echo_wait_cnt >= MAX_ECHO_TICKS)
+                    next = S_IDLE;       // timeout
+            end
+
+            S_MEASURE_ECHO: begin
+                if (!echo)              // echo just went low
+                    next = S_IDLE;
+            end
+
+            default: next = S_IDLE;
+        endcase
+    end
+
+endmodule
